@@ -4,8 +4,6 @@ published: false
 tags: devchallenge, sentrychallenge, ai, python
 ---
 
-<!-- DRAFT v2, 14 Dec. Numbers come from runs/report.md and eval/history.csv (traced runs of 14 Dec: v3 from 08:55, v4 ~17:59, v5 19:05 IST). Still to add: video, repo link, link to the October post, screenshots. -->
-
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).*
 
 My placement agent told me an internship drive was **closed: "deadline passed (22 Oct 10:30)"**. The email had arrived on 23 October. In October, my older prompt had read the same email and put that drive on my "you can apply" list.
@@ -14,7 +12,7 @@ My placement agent told me an internship drive was **closed: "deadline passed (2
 
 I only saw it because every check is now a span in Sentry, and each span says whether the check was *right*, not just whether it *passed*.
 
-![The 8th check in this trace is the deadline. My code accepted it, and the hand label says it was wrong.](⟦upload docs/screenshots/annotated/06-arisinfra-deadline-v4.png⟧)
+![The 8th check in this trace is the deadline. My code accepted it, and the hand label says it was wrong.](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/06-arisinfra-deadline-v4.png)
 
 ## What I Built
 
@@ -22,15 +20,17 @@ I only saw it because every check is now a span in Sentry, and each span says wh
 
 Its one rule: **AI proposes, code verifies.** Gemma fills a form (company, role, CGPA cutoff, percentage, branches, batch, backlogs, deadline) and quotes the exact sentence each value came from. Plain Python then checks that the sentence is in the email and the value is in the sentence. A value that fails gets one retry, then becomes UNKNOWN. UNKNOWN can send a drive to "check it yourself", never to "not eligible".
 
-> **Credit:** Cutoff is my earlier project. It won Best Use of Gemma in DEV's Hacktoberfest challenge in October ([post](https://dev.to/samarth_kumble_a91ad88634/i-get-50-placement-emails-a-week-a-local-gemma-now-tells-me-which-4-i-can-apply-to-4l88)). Everything in this entry is new from 14 Dec 2026: the Sentry Agent Tracing layer, the checker-grading attribute, the trace assertions, the v4/v5 prompts, the omission check and the mail-header fix. It lives in a separate repo ([cutoff-traced](⟦repo⟧)), and the October code is untouched.
+> **Credit:** Cutoff is my earlier project. It won Best Use of Gemma in DEV's Hacktoberfest challenge in October ([post](https://dev.to/samarth_kumble_a91ad88634/i-get-50-placement-emails-a-week-a-local-gemma-now-tells-me-which-4-i-can-apply-to-4l88)). Everything in this entry is new from 14 Dec 2026: the Sentry Agent Tracing layer, the checker-grading attribute, the trace assertions, the v4/v5 prompts, the omission check and the mail-header fix. It lives in a separate repo ([cutoff-traced](https://github.com/samarthkumble/cutoff-traced)), and the October code is untouched.
 
 ## Demo
 
-⟦under-2-minute video: the agent running → Dashboards → AI Agents → one email's trace → Explore grouped by check outcome⟧
+▶ **[98-second demo video](https://github.com/samarthkumble/cutoff-traced/blob/main/docs/cutoff-traced-demo.mp4)**: the forwarding-header trace, the AI Agents dashboards, the checker's report card in Explore, a v5 retry and the final numbers.
+
+To run it yourself you need Ollama and a free Sentry project: `setup.bat`, put your DSN in `.env`, then `demo-trace.bat` traces Cutoff reading 10 synthetic emails. Without either, `python -m cutoff.traceassert recorded/` still checks the recorded synthetic spans.
 
 ## Code
 
-⟦repo link⟧. Tracing lives in `cutoff/trace.py` (about 250 lines). `cutoff/tracereport.py` and `cutoff/traceassert.py` read the spans back. `run-all.bat` reproduces every number in this post.
+[github.com/samarthkumble/cutoff-traced](https://github.com/samarthkumble/cutoff-traced) (MIT). Tracing lives in `cutoff/trace.py` (about 250 lines). `cutoff/tracereport.py` and `cutoff/traceassert.py` read the spans back. `run-all.bat` reproduces every number in this post.
 
 ## How I Traced My Agent with Sentry
 
@@ -88,7 +88,7 @@ The v4 schema lets Gemma return only the fields it finds. Non-drives fell from *
 
 Missed drives and the "check it yourself" count didn't move. But the checker's report card got worse: **wrong values let through went from 2 to 9.** Grouping `verify_field` by `cutoff.check_outcome` showed exactly which ones:
 
-![verify_field spans grouped by release and check outcome in Sentry Explore](⟦upload docs/screenshots/annotated/05-check-outcome.png⟧)
+![verify_field spans grouped by release and check outcome in Sentry Explore](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/05-check-outcome.png)
 *Sentry counts every attempt and is missing the two runs lost when I closed the lid, so its numbers are a little different from the first-attempt counts in my table.*
 
 1. **The forwarding-header deadline** from the top of this post. The evidence was real, the date was in it, so the check passed (`accepted_wrong`).
@@ -102,7 +102,7 @@ Missed drives and the "check it yourself" count didn't move. But the checker's r
 - **`"null"` means not stated**, in code, before the check runs.
 - Non-drives may still name their company and role (v4 had dropped EY's).
 
-![A v5 trace: the omission check flags branches, the grounding check rejects a start date as a batch, and Gemma retries](⟦upload docs/screenshots/annotated/04-trace-retry-v5.png⟧)
+![A v5 trace: the omission check flags branches, the grounding check rejects a start date as a batch, and Gemma retries](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/04-trace-retry-v5.png)
 
 | 50 real emails, Gemma 4 E4B on CPU | v3 (October) | v4 (sparse) | v5 (sparse + checks) |
 |---|---|---|---|
@@ -124,16 +124,17 @@ Missed drives and the "check it yourself" count didn't move. But the checker's r
 
 The trace, Explore and conversation screenshots sit where the story needs them above. These are the three AI Agents dashboards, filtered to my real-inbox runs:
 
-![AI Agents Overview: agent runs, duration, model calls, tokens and tool calls for v3, v4 and v5](⟦upload docs/screenshots/annotated/01-ai-agents-overview.png⟧)
+![AI Agents Overview: agent runs, duration, model calls, tokens and tool calls for v3, v4 and v5](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/01-ai-agents-overview.png)
 
-![AI Agents Model Details: gemma4:e4b, 220K input and 35K output tokens. No cost, because Sentry has no price for a local model](⟦upload docs/screenshots/annotated/02-model-details.png⟧)
+![AI Agents Model Details: gemma4:e4b, 220K input and 35K output tokens. No cost, because Sentry has no price for a local model](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/02-model-details.png)
 
-![AI Agents Tool Details: verify_field, with every refused value counted as a tool error](⟦upload docs/screenshots/annotated/03-tool-details.png⟧)
+![AI Agents Tool Details: verify_field, with every refused value counted as a tool error](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/03-tool-details.png)
 
 ## Bonus
 
 - **Conversations:** each email is one conversation (`run:email`). Prompts are recorded only for synthetic emails, so I wrote three **synthetic copies of the real failures**: a forwarded drive whose only date is the header, a "January 2027 start" internship, and a branch list that never says "branch". All three versions answered all three correctly, first time. My clean copies of the failures didn't fail. The real emails are messier: forwarded three times, line-wrapped, half in bold. That's why I evaluate on my own inbox, and why its prompts never leave the laptop.
 
-![Conversations: one synthetic email, from the system prompt to Gemma's quoted evidence](⟦upload docs/screenshots/annotated/07-conversation.png⟧)
 - **Broken tool calls:** every rejected value is a failed `verify_field` tool call. In v5 they split into `Ungrounded` (8) and `Omitted` (8), so the Tools view tells the two kinds of failure apart.
 - **Wasted tokens:** v3 spent a median 185 output tokens per non-drive email writing empty fields. v4 cut that to 26. v5 spends 72, because it asks non-drives for company and role. Retries are the other waste: a v3 retry rewrites all 8 fields to fix one, and v4/v5 retries ask only for the rejected fields.
+
+![Conversations: one synthetic email, from the system prompt to Gemma's quoted evidence](https://raw.githubusercontent.com/samarthkumble/cutoff-traced/main/docs/screenshots/annotated/07-conversation.png)
