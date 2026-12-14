@@ -24,7 +24,7 @@ Its one rule: **AI proposes, code verifies.** Gemma fills a form (company, role,
 
 ## Demo
 
-▶ **[98-second demo video](https://github.com/samarthkumble/cutoff-traced/blob/main/docs/cutoff-traced-demo.mp4)**: the forwarding-header trace, the AI Agents dashboards, the checker's report card in Explore, a v5 retry and the final numbers.
+▶ **[91-second demo video](https://github.com/samarthkumble/cutoff-traced/blob/main/docs/cutoff-traced-demo.mp4)**: the forwarding-header trace, the AI Agents dashboards, the checker's report card in Explore, a v5 retry and the final numbers. The narration is a synthetic voice (Piper TTS), reading my script.
 
 To run it yourself you need Ollama and a free Sentry project: `setup.bat`, put your DSN in `.env`, then `demo-trace.bat` traces Cutoff reading 10 synthetic emails. Without either, `python -m cutoff.traceassert recorded/` still checks the recorded synthetic spans.
 
