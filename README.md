@@ -1,7 +1,7 @@
 # Cutoff, traced
 
 **My placement-email agent checks every answer its model gives. Sentry Agent Tracing showed me who should check the checker.**
-Entry for the DEV Sentry Agent Tracing Challenge (Dec 2026). Write-up: on DEV (link added when published) · Demo: [`docs/cutoff-traced-demo.mp4`](docs/cutoff-traced-demo.mp4)
+Entry for the DEV Sentry Agent Tracing Challenge (Dec 2026). Write-up: [on DEV](https://dev.to/samarth_kumble_a91ad88634/my-agent-checks-every-answer-its-model-gives-sentry-showed-me-who-should-check-the-checker-5k4) · Demo: [YouTube](https://youtu.be/5hIeTJq8TK0) or [`docs/cutoff-traced-demo.mp4`](docs/cutoff-traced-demo.mp4)
 
 This builds on [Cutoff](https://dev.to/samarth_kumble_a91ad88634/i-get-50-placement-emails-a-week-a-local-gemma-now-tells-me-which-4-i-can-apply-to-4l88) (commit `e87c2b8`, Oct 2026). Everything below is new from 14 Dec 2026.
 
