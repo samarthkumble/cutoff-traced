@@ -1,4 +1,33 @@
-# Cutoff
+# Cutoff, traced
+
+**My placement-email agent checks every answer its model gives. Sentry Agent Tracing showed me who should check the checker.**
+Entry for the DEV Sentry Agent Tracing Challenge (Dec 2026). Write-up: ⟦DEV post link⟧ · Demo: `docs/cutoff-traced-demo.mp4`
+
+This builds on [Cutoff](https://dev.to/samarth_kumble_a91ad88634/i-get-50-placement-emails-a-week-a-local-gemma-now-tells-me-which-4-i-can-apply-to-4l88) (commit `e87c2b8`, Oct 2026). Everything below is new from 14 Dec 2026.
+
+| What | Where |
+|---|---|
+| Hand-built Sentry `gen_ai` spans for Ollama (invoke_agent, chat, execute_tool verify_field) | `cutoff/trace.py` |
+| `cutoff.check_outcome`: hand labels grade every check (accepted/rejected × right/wrong) | `cutoff/trace.py` |
+| Local copy of every span sent to Sentry | `cutoff/recorder.py` → `runs/` (git-ignored) |
+| Report (latency, tokens, retries, checker grades) and trace assertions | `cutoff/tracereport.py`, `cutoff/traceassert.py` |
+| Prompt v4 (only stated fields) and v5 (+ omission check, mail-header rule, `"null"` rule) | `cutoff/gemma.py`, `cutoff/grounding.py` |
+| Synthetic spans for CI and judges (no real email) | `recorded/spans-synthetic.jsonl` |
+
+```bat
+setup.bat           :: once: Ollama + Gemma 4 E4B + Python env + tests
+run-all.bat         :: v3 then v4 over your inbox, traced (SENTRY_DSN in .env)
+run-v5.bat          :: v5
+traps.bat           :: the three synthetic trap emails, prompts included
+python -m cutoff.tracereport runs --md
+python -m cutoff.traceassert recorded/
+```
+
+Privacy: prompts and emails from a real inbox are never sent to Sentry (`CUTOFF_RECORD_CONTENT=0`). `data/inbox/`, labels, `profile.yaml`, `eval/`, `runs/` and `.env` are git-ignored.
+
+---
+
+## The original Cutoff (October 2026)
 
 **A local Gemma reads your placement emails, so you only open the ones you can actually apply to.**
 

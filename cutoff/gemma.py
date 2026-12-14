@@ -20,15 +20,24 @@ from typing import Any, Optional
 
 import requests
 
-from .grounding import evidence_in_email, ground, mentions_topic
-from .schema import FIELDS, OLLAMA_SCHEMA, Email, Extraction, Field
+from . import trace
+from .grounding import OMITTED, coverage, evidence_in_email, ground, mentions_topic
+from .schema import FIELDS, OLLAMA_SCHEMA, SPARSE_SCHEMA, Email, Extraction, Field
 
-PROMPT_VERSION = "v3"
+# v3: Gemma fills every field, stated or not (the October build).
+# v4: Gemma lists only the fields the email states (Sentry showed v3 spent its output tokens typing nulls).
+# v5: v4, but a non-drive still names its company and role (v4 dropped them, e.g. EY's schedule email).
+PROMPT_VERSION = os.environ.get("CUTOFF_PROMPT", "v3")
+if PROMPT_VERSION not in ("v3", "v4", "v5"):
+    raise ValueError(f"CUTOFF_PROMPT must be v3, v4 or v5, not {PROMPT_VERSION!r}")
+SPARSE = PROMPT_VERSION in ("v4", "v5")
+COVERAGE_CHECK = PROMPT_VERSION == "v5"  # the omission check (see grounding.coverage)
 DEFAULT_MODEL = os.environ.get("CUTOFF_MODEL", "gemma4:e4b")
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 if not OLLAMA_URL.startswith("http"):
     OLLAMA_URL = "http://" + OLLAMA_URL
 MAX_EMAIL_CHARS = 12000
+NUM_CTX = int(os.environ.get("CUTOFF_NUM_CTX", "8192"))
 
 SYSTEM_PROMPT = """You read campus placement emails sent to engineering students in India and fill in a form.
 You copy facts from the email. You never guess, infer or fill gaps.
@@ -73,6 +82,32 @@ Fields:
   (24-hour, IST). Use the email's date to work out the year if the email leaves it out.
   If no time is given, use 23:59."""
 
+SPARSE_FORMAT = """Output format:
+- "found" lists ONLY the fields the email states, each as
+  {"field": <field name>, "value": ..., "evidence": ...}. Leave out every field the email does not state.
+  Never list a field with a null value.
+- evidence is the shortest sentence, line or table row from the email that states the value,
+  copied word for word. No paraphrasing, no "...", no added words.
+- If is_placement_drive is false, "found" is an empty list."""
+
+SYSTEM_PROMPT_V4 = SYSTEM_PROMPT.replace(
+    """For every field return {"value": ..., "evidence": ...}.
+- evidence is the shortest sentence, line or table row from the email that states the value,
+  copied word for word. No paraphrasing, no "...", no added words.
+- If the email does not state the field, return {"value": null, "evidence": null}.""",
+    SPARSE_FORMAT)
+assert SYSTEM_PROMPT_V4 != SYSTEM_PROMPT
+SYSTEM_PROMPT_V5 = SYSTEM_PROMPT_V4.replace(
+    '- If is_placement_drive is false, "found" is an empty list.',
+    '- If is_placement_drive is false, list only company and role, if the email states them.')
+assert SYSTEM_PROMPT_V5 != SYSTEM_PROMPT_V4
+
+RETRY_PROMPT_V4 = """Some of your values are not supported by the email:
+{problems}
+Read the email again. Return "found" with ONLY the fields listed above: for each one, copy the exact
+sentence from the email that states it and give the value that sentence states, or leave it out if
+the email does not state it. Do not repeat any other field."""
+
 RETRY_PROMPT = """Some of your values are not supported by the email:
 {problems}
 Read the email again. For each field listed above, either copy the exact sentence from the email
@@ -98,10 +133,10 @@ def _chat(messages: list[dict], model: str, think: Optional[bool]) -> dict:
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "format": OLLAMA_SCHEMA,
+        "format": SPARSE_SCHEMA if SPARSE else OLLAMA_SCHEMA,
         "stream": False,
         "keep_alive": "15m",
-        "options": {"temperature": 0, "seed": 7, "num_ctx": 8192},
+        "options": {"temperature": 0, "seed": 7, "num_ctx": NUM_CTX},
     }
     if think is not None:
         payload["think"] = think
@@ -113,7 +148,9 @@ def _chat(messages: list[dict], model: str, think: Optional[bool]) -> dict:
         raise OllamaError(f"Model {model} isn't pulled. Run `ollama pull {model}`.")
     if r.status_code == 400 and "think" in payload and "think" in r.text.lower():
         # Older Ollama or a model without a thinking switch: ask again without it.
-        return _chat(messages, model, None)
+        resp = _chat(messages, model, None)
+        resp["_cutoff_think_fallback"] = True
+        return resp
     if r.status_code >= 400:
         raise OllamaError(f"Ollama error {r.status_code}: {r.text[:300]}")
     return r.json()
@@ -139,7 +176,36 @@ def _coerce(name: str, value: Any) -> Any:
     return value
 
 
+def _densify(data: dict) -> dict:
+    """v4 answers list only stated fields; turn that back into one entry per field."""
+    if "found" not in data:
+        return data
+    out = {k: data.get(k) for k in ("is_placement_drive", "roles_with_different_criteria")}
+    for item in data.get("found") or []:
+        name = item.get("field") if isinstance(item, dict) else None
+        if name in FIELDS and name not in out and not _nullish(item.get("value")):  # first mention wins
+            out[name] = {"value": item.get("value"), "evidence": item.get("evidence")}
+    return out
+
+
+NULLISH = {"null", "none", "n/a", "na", "nil", "not stated", "not mentioned", "not specified", "unknown", "-"}
+
+
+def _nullish(value) -> bool:
+    """v4's schema has no null, so Gemma sometimes writes the WORD "null" for a field it should
+    have left out (seen in Sentry as verify_field errors: '"null" does not appear in the email').
+    That is "not stated", not a value to check."""
+    if value is None or value == [] or value == "":
+        return True
+    if isinstance(value, str):
+        return value.strip().lower() in NULLISH
+    if isinstance(value, list):
+        return all(_nullish(v) for v in value)
+    return False
+
+
 def _to_extraction(email: Email, data: dict, model: str) -> Extraction:
+    data = _densify(data)
     x = Extraction(email_id=email.id, extractor=f"gemma:{model}:{PROMPT_VERSION}")
     x.is_placement_drive = bool(data.get("is_placement_drive", True))
     x.roles_differ = bool(data.get("roles_with_different_criteria", False))
@@ -161,6 +227,14 @@ def _problems(x: Extraction) -> str:
 
 def extract(email: Email, model: str = DEFAULT_MODEL, cache_dir: str | Path = ".cache/gemma",
             think: Optional[bool] = False, use_cache: bool = True) -> Extraction:
+    with trace.email_run(email, model) as span:
+        x = _extract(email, model, cache_dir, think, use_cache, span)
+        trace.finish_email(span, x)
+        return x
+
+
+def _extract(email: Email, model: str, cache_dir: str | Path, think: Optional[bool], use_cache: bool,
+             span=None) -> Extraction:
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
     cpath = _cache_path(cache_dir, model, email)
@@ -170,38 +244,55 @@ def extract(email: Email, model: str = DEFAULT_MODEL, cache_dir: str | Path = ".
         responses, timings = cached["responses"], cached["timings"]
     else:
         responses, timings = [], []
+    trace.mark_cache_hit(span, bool(responses))
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": _user_message(email)}]
+    system = {"v3": SYSTEM_PROMPT, "v4": SYSTEM_PROMPT_V4, "v5": SYSTEM_PROMPT_V5}[PROMPT_VERSION]
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": _user_message(email)}]
 
     def call(i: int) -> dict:
         if i < len(responses):
             return json.loads(responses[i])
         t0 = time.perf_counter()
-        resp = _chat(messages, model, think)
+        with trace.chat_span(model, messages, i + 1, think) as cspan:
+            try:
+                resp = _chat(messages, model, think)
+            except Exception as exc:
+                trace.chat_error(cspan, exc)
+                raise
+            trace.record_chat(cspan, resp, NUM_CTX)
         content = resp.get("message", {}).get("content", "{}")
         responses.append(content)
         timings.append({
             "wall_ms": round((time.perf_counter() - t0) * 1000),
             "prompt_tokens": resp.get("prompt_eval_count"),
             "output_tokens": resp.get("eval_count"),
+            "load_ms": round((resp.get("load_duration") or 0) / 1e6),
+            "prefill_ms": round((resp.get("prompt_eval_duration") or 0) / 1e6),
+            "decode_ms": round((resp.get("eval_duration") or 0) / 1e6),
         })
         return json.loads(content)
 
     # Attempt 1
     first = _to_extraction(email, call(0), model)
     rejected_first = ground(first, email)
+    if COVERAGE_CHECK:
+        rejected_first += coverage(first, email)
+    trace.verify_spans(first, 1, rejected_first)
     first_reasons = {n: f"{first.fields[n].value!r}: {first.fields[n].reason}" for n in rejected_first}
     final, rejected_final = first, rejected_first
 
     # Attempt 2: name every rejected value and why.
     if rejected_first:
         messages += [{"role": "assistant", "content": responses[0]},
-                     {"role": "user", "content": RETRY_PROMPT.format(problems=_problems(first))}]
+                     {"role": "user", "content": (RETRY_PROMPT_V4 if SPARSE else RETRY_PROMPT).format(problems=_problems(first))}]
         second = _to_extraction(email, call(1), model)
-        ground(second, email)
+        trace.verify_spans(second, 2, ground(second, email))
         # Only the rejected fields are taken from the retry; the rest stay as first answered.
         for name in rejected_first:
             new, old = second.fields[name], first.fields[name]
+            if new.value is None and (old.reason or "").startswith(OMITTED):
+                old.reason = f"{old.reason}; retry gave up"  # still left out: UNKNOWN, so CHECK
+                continue
             if new.value is None and evidence_in_email(old.evidence, email.full_text) \
                     and mentions_topic(name, old.evidence):
                 # The email does talk about this (the first quote was real) but we still can't

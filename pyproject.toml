@@ -5,7 +5,7 @@ description = "A local Gemma reads your placement emails so you only open the on
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.31", "PyYAML>=6.0", "python-dateutil>=2.8"]
+dependencies = ["requests>=2.31", "sentry-sdk>=3.1,<4", "PyYAML>=6.0", "python-dateutil>=2.8"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

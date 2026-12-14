@@ -14,7 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import digest, evaluate, gemma, regex_baseline
+from . import digest, evaluate, gemma, regex_baseline, trace
 from .emails import load_folder
 from .grounding import parse_date
 from .rules import Profile, decide_all
@@ -42,6 +42,19 @@ def _progress(i: int, n: int, label: str) -> None:
     print(f"\r  [{i}/{n}] {label[:60]:<60}", end="", file=sys.stderr, flush=True)
 
 
+def _start_trace(args) -> None:
+    if not getattr(args, "trace", False):
+        return
+    if args.extractor != "gemma":
+        sys.exit("--trace traces the Gemma agent; it does nothing with --extractor regex.")
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    release = f"cutoff@{gemma.PROMPT_VERSION}" + (f"+{args.release_tag}" if args.release_tag else "")
+    print(trace.init(run_id, release), file=sys.stderr)
+    if not args.no_cache:
+        print("  note: cached emails make no model call, so they show up as cache hits with no chat span. "
+              "Add --no-cache to measure real model calls.", file=sys.stderr)
+
+
 def cmd_doctor(args) -> None:
     print(gemma.doctor(args.model or gemma.DEFAULT_MODEL))
 
@@ -51,6 +64,7 @@ def cmd_run(args) -> None:
     emails = load_folder(args.inbox)
     if not emails:
         sys.exit(f"No .eml / .mbox / .txt files in {args.inbox}")
+    _start_trace(args)
     extract, name = _extractor(args)
     now = parse_date(args.now) if args.now else datetime.now()
     extractions = {}
@@ -58,7 +72,10 @@ def cmd_run(args) -> None:
         _progress(i, len(emails), e.subject)
         extractions[e.id] = extract(e)
     print(file=sys.stderr)
-    verdicts = decide_all([(e, extractions[e.id]) for e in emails], profile, now)
+    with trace.rules_run(len(emails)) as rspan:
+        verdicts = decide_all([(e, extractions[e.id]) for e in emails], profile, now)
+        trace.finish_rules(rspan, verdicts)
+    trace.flush()
     text = digest.render(emails, extractions, verdicts, now)
     print(text)
     if args.out:
@@ -73,6 +90,8 @@ def cmd_eval(args) -> None:
     profile = _profile(args.profile)
     emails = load_folder(args.inbox)
     labels = evaluate.load_labels(args.labels)
+    _start_trace(args)
+    trace.set_labels(labels)
     extract, name = _extractor(args)
     n = len(emails)
     count = {"i": 0}
@@ -84,6 +103,7 @@ def cmd_eval(args) -> None:
 
     result = evaluate.evaluate(emails, labels, tracked, profile, name)
     print(file=sys.stderr)
+    trace.flush()
     md = evaluate.save(result, args.out_dir)
     print(evaluate.to_markdown(result).split("## Every mistake")[0])
     print(f"Full report with every mistake: {md}")
@@ -132,6 +152,8 @@ def main(argv=None) -> None:
         p.add_argument("--model", help=f"Ollama model (default {gemma.DEFAULT_MODEL})")
         p.add_argument("--think", choices=["off", "on", "default"], default="off")
         p.add_argument("--no-cache", action="store_true")
+        p.add_argument("--trace", action="store_true", help="send Sentry Agent Tracing spans (SENTRY_DSN in .env)")
+        p.add_argument("--release-tag", default="", help="label this build in Sentry, e.g. fix-retry")
         if needs_profile:
             p.add_argument("--profile", default="profile.yaml")
 

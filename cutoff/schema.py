@@ -108,3 +108,27 @@ OLLAMA_SCHEMA = {
     },
     "required": ["is_placement_drive", "roles_with_different_criteria"] + FIELDS,
 }
+
+
+# v4: only stated fields, as a list. Null fields cost Gemma no output tokens at all.
+SPARSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "is_placement_drive": {"type": "boolean"},
+        "roles_with_different_criteria": {"type": "boolean"},
+        "found": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "field": {"type": "string", "enum": FIELDS},
+                    "value": {"anyOf": [{"type": "string"}, {"type": "number"},
+                                        {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "integer"}]}}]},
+                    "evidence": {"type": "string"},
+                },
+                "required": ["field", "value", "evidence"],
+            },
+        },
+    },
+    "required": ["is_placement_drive", "roles_with_different_criteria", "found"],
+}

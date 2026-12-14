@@ -23,6 +23,10 @@ CGPA_WORDS = r"cgpa|cgpi|cpi|gpa|sgpa|pointer|cumulative|/\s*10|out of 10|10[- ]
 BACKLOG_WORDS = r"backlog|arrear|atkt|\bkt\b|re-?appear|supplementary|pending (paper|subject|exam)"
 
 
+# "On Thu, Oct 22, 2026 at 10:30 AM BMS PLO <...> wrote:" / "Sent: ..." / "Date: ...": the mail's own
+# timestamp. Sentry showed v4 take one as a deadline and grounding let it through (accepted_wrong).
+MAIL_HEADER = re.compile(r"(^on\b.*\bwrote:?$)|(^(sent|date|from|forwarded message)\s*:)|(-{3,}\s*forwarded message)")
+
 BATCH_WORDS = r"batch|graduat|pass ?-?out|passing|year of|yop|class of|hiring|recruit|fresher"
 
 
@@ -137,6 +141,8 @@ def _check(name: str, value, evidence: str | None, email: Email) -> str | None:
         return None if ok else f"{value} backlogs is not what the evidence says"
 
     if name == "deadline":
+        if MAIL_HEADER.search(ev):
+            return "that line is when the email was sent or forwarded, not a deadline"
         dt = parse_date(value)
         if dt is None:
             return f'"{value}" is not a date'
@@ -170,6 +176,41 @@ def mentions_topic(name: str, evidence: str | None) -> bool:
     apart from 'the email states it and we couldn't read it'."""
     pattern = TOPIC.get(name)
     return bool(pattern and evidence and re.search(pattern, norm(evidence)))
+
+
+# Coverage: the omission check. Quoting evidence proves a value is in the email; it can't prove a
+# value that was LEFT OUT isn't. v4 listed only "stated" fields and, in one run, silently dropped a
+# branch list (r09: Production/Industrial/Mechanical), which turned a drive I can't apply to into
+# ELIGIBLE. These patterns are deliberately narrow: each was checked against the 32 labelled drives.
+COVERAGE = {
+    "branches": r"\b(branch(es)?|streams?|disciplines?|cse|ise|ece|eee|csbs|aiml|allied|circuit branches|mechanical"
+                r"|civil|electrical|electronics|computer science|information science|production|industrial"
+                r"|chemical|aerospace|biotechnology)\b",
+    "min_cgpa": r"\b(cgpa|cgpi|cpi|gpa|sgpa)\b",
+    "max_active_backlogs": r"\b(backlogs?|arrears?|atkt)\b",
+    "batch_years": r"\b(batch|graduating|graduates?|pass ?-?outs?|passing out|year of passing|yop|class of)\b"
+                   r"[^.\n]{0,40}\b20[2-3]\d\b|\b20[2-3]\d\b[^.\n]{0,15}\b(batch|graduat\w*|pass ?-?outs?|passing out)\b",
+    "min_percentage": r"\b\d{2}(\.\d+)?\s*%",
+}
+OMITTED = "the email talks about it"
+
+
+def coverage(extraction: Extraction, email: Email) -> list[str]:
+    """Fields the model left empty although the email clearly talks about them. Marked rejected,
+    so the retry names them; if the retry still gives nothing, they end UNKNOWN (CHECK), never
+    'no restriction'."""
+    if not extraction.is_placement_drive:
+        return []
+    text = norm(re.sub(r"\[Attachments?:[^\]]*\]", " ", email.full_text))
+    omitted = []
+    for name, pattern in COVERAGE.items():
+        f = extraction.fields[name]
+        if f.value in (None, [], "") and not f.unknown:
+            m = re.search(pattern, text)
+            if m:
+                f.status, f.reason = "rejected", f'{OMITTED} ("{m.group(0)[:40]}") but you gave no value'
+                omitted.append(name)
+    return omitted
 
 
 def ground(extraction: Extraction, email: Email) -> list[str]:

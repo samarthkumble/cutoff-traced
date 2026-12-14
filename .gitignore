@@ -13,3 +13,10 @@ __pycache__/
 .venv/
 *.egg-info/
 WRITEUP.md
+
+# Tracing
+.env
+runs/
+_to_delete/
+runs-pilot-local/
+run-all.log

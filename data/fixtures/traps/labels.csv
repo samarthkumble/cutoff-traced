@@ -1,0 +1,4 @@
+id,is_drive,company,role,min_cgpa,min_percentage,branches,batch_years,max_active_backlogs,deadline,eligible,notes
+lantern,Y,Lantern Logistics,Winter Internship in Supply Chain Analytics,,,,,,,Y,no deadline in the email; the only date is the forwarding header
+tamarisk,Y,Tamarisk Labs,Research Intern,7.0,,,,,2026-10-30T23:59,Y,"January 2027 is a start date, not a batch; no batch or branch stated"
+gulmohar,Y,Gulmohar Consulting,Graduate Engineering Trainee,,,Production;Industrial;Mechanical,2027,,2026-10-29T23:59,N,branch list never says 'branch'; CSBS is not eligible
